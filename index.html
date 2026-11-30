@@ -140,6 +140,7 @@ code{background:var(--bg2);padding:1rem;display:block;border-radius:var(--r);fon
   <nav>
     <button class="active" onclick="showTab('alumnos',this)">Alumnos</button>
     <button onclick="showTab('estadisticas',this)">Estadísticas</button>
+    <button id="nav-cursos" onclick="showCursos(this)">Por curso</button>
     <button onclick="showTab('duplicados',this)">Duplicados</button>
     <button onclick="showTab('descargar',this)">Descargar</button>
     <button onclick="showTab('config',this)">Configuración</button>
@@ -221,6 +222,23 @@ code{background:var(--bg2);padding:1rem;display:block;border-radius:var(--r);fon
       </div>
     </div>
 
+    <div id="tab-cursos" style="display:none">
+      <div class="metrics" id="c-metrics"></div>
+      <div class="card" style="margin-bottom:1rem">
+        <div class="flex g8" style="align-items:center;flex-wrap:wrap">
+          <div class="ms" id="ms-ccurso"></div>
+          <div class="ms" id="ms-cano"></div>
+          <div class="ms" id="ms-cdictado"></div>
+          <div class="ms" id="ms-cescuela"></div>
+          <button class="btn btnsm btnp" onclick="loadCursoStats()">Aplicar</button>
+          <button class="btn btnsm" onclick="clearCursoStats()">Limpiar</button>
+          <span id="c-count" class="tm"></span>
+          <button class="btn btnsm" onclick="downloadCursoStats()" style="margin-left:auto">Descargar Excel</button>
+        </div>
+      </div>
+      <div id="c-content"><div class="estate">Elige uno o varios cursos y pulsa Aplicar. Si no eliges ninguno, se incluyen todos.</div></div>
+    </div>
+
     <div id="tab-duplicados" style="display:none">
       <div class="metrics" id="dup-metrics"></div>
       <div class="card">
@@ -281,8 +299,8 @@ code{background:var(--bg2);padding:1rem;display:block;border-radius:var(--r);fon
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script>
-var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxznLA_BlWpgmT-F8RIrvMmVOvp0spHX4IynEoGflXNzhjHrPz--4wV-Nn025fMBfBZ/exec';
-var EDITOR_PWD = 'DCG123';
+var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzAttQHHIslS03EyvpVfUdOke-Y6vWmGq7QWRjZ_-hT-E6QbGBg7UbejWzK7hT-fwrp/exec';
+var EDITOR_PWD = 'ADMIN123';
 var SCRIPT_MIN_VERSION = 6;
 var PERSONA_COLS = ['Apellidos','Nombres','DNI','Jerarquía','Escuela','Destino','Teléfono','Mail','Provincia/País','Fuerza'];
 var COL_DNI='DNI', COL_CURSO='Curso', COL_ANO='Año', COL_NOTA='Nota', COL_NOTA_NUM='Nota numérica', COL_BECADO='Becado';
@@ -998,6 +1016,130 @@ function toast(msg){ var el=document.getElementById('toast'); el.textContent=msg
 document.addEventListener('keydown', function(e){
   if(e.key==='Escape'){ closeModal(); closeHistorial(); closeLogin(); }
 });
+
+// ===== Pestaña "Por curso" (módulo independiente: solo usa funciones ya existentes) =====
+var cursoRaw = null, cursoToken = 0, cursoOptsLoaded = false;
+msInit('ms-ccurso', 'Curso'); msInit('ms-cano', 'Año'); msInit('ms-cdictado', 'Dictado'); msInit('ms-cescuela', 'Escuela');
+
+function showCursos(btn){
+  ['alumnos','estadisticas','duplicados','descargar','config'].forEach(function(t){
+    var el = document.getElementById('tab-' + t); if(el) el.style.display = 'none';
+  });
+  document.getElementById('tab-cursos').style.display = '';
+  document.querySelectorAll('nav button').forEach(function(b){ b.classList.remove('active'); });
+  btn.classList.add('active');
+  if(!cursoOptsLoaded) cursoLoadOptions();
+}
+document.querySelectorAll('nav button').forEach(function(b){
+  if(b.id === 'nav-cursos') return;
+  b.addEventListener('click', function(){ document.getElementById('tab-cursos').style.display = 'none'; });
+});
+
+function cursoLoadOptions(){
+  var u = getUrl(); if(!u || u==='PEGAR_URL_AQUI') return;
+  jsonp(u + '?action=getoptions', function(j){
+    if(!j || j.error) return;
+    msSetOptions('ms-ccurso', j.cursos); msSetOptions('ms-cano', j.anos);
+    msSetOptions('ms-cdictado', j.dictados); msSetOptions('ms-cescuela', j.escuelas);
+    cursoOptsLoaded = true;
+  });
+}
+function cursoParams(){
+  return '&curso=' + encodeURIComponent(msParam('ms-ccurso')) +
+    '&ano=' + encodeURIComponent(msParam('ms-cano')) +
+    '&dictado=' + encodeURIComponent(msParam('ms-cdictado')) +
+    '&escuela=' + encodeURIComponent(msParam('ms-cescuela'));
+}
+function loadCursoStats(){
+  var u = getUrl(); if(!u || u==='PEGAR_URL_AQUI'){ toast('Configura la URL primero.'); return; }
+  var cp = cursoParams();
+  if(cp.length > 6500){ toast('Elegiste demasiados valores. Quita algunos o deja el filtro en Todos.'); return; }
+  var token = ++cursoToken;
+  document.getElementById('c-content').innerHTML = '<div class="estate">Calculando...<span class="spin"></span></div>';
+  jsonp(u + '?action=getcursostats' + cp, function(j){
+    if(token !== cursoToken) return;
+    if(!j || j.error || j.total === undefined){
+      document.getElementById('c-metrics').innerHTML = '';
+      document.getElementById('c-content').innerHTML = '<div class="estate">' + (j && j.error ? 'Error: ' + escHtml(j.error) :
+        'El Apps Script publicado no tiene esta función. Ve a <b>Configuración → Copiar código</b>, pégalo en Apps Script y publica una <b>Nueva versión</b>.') + '</div>';
+      return;
+    }
+    cursoRaw = j; renderCursoStats();
+  }, function(){ if(token === cursoToken) document.getElementById('c-content').innerHTML = '<div class="estate">Error de conexión. Intenta de nuevo.</div>'; });
+}
+function clearCursoStats(){
+  msClearAll(['ms-ccurso','ms-cano','ms-cdictado','ms-cescuela']);
+  cursoRaw = null; cursoToken++;
+  document.getElementById('c-metrics').innerHTML = '';
+  document.getElementById('c-count').textContent = '';
+  document.getElementById('c-content').innerHTML = '<div class="estate">Elige uno o varios cursos y pulsa Aplicar. Si no eliges ninguno, se incluyen todos.</div>';
+}
+function cBars(title, obj, limit){
+  var ent = Object.keys(obj || {}).filter(function(k){ return obj[k] > 0; }).map(function(k){ return [k, obj[k]]; }).sort(function(a, b){ return b[1] - a[1]; });
+  if(!ent.length) return '';
+  var more = 0;
+  if(limit && ent.length > limit){ more = ent.length - limit; ent = ent.slice(0, limit); }
+  var mx = ent[0][1] || 1;
+  var h = '<div class="card" style="margin-bottom:0"><div class="card-title">' + title + '</div><table style="width:100%;border-collapse:collapse;font-size:13px">';
+  ent.forEach(function(e){
+    h += '<tr><td style="padding:6px 8px;border-bottom:.5px solid var(--bd);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="' + escHtml(e[0]) + '">' + escHtml(e[0]) + '</td>' +
+      '<td style="padding:6px 8px;border-bottom:.5px solid var(--bd);width:40%"><div style="background:var(--bg2);border-radius:20px;height:8px;overflow:hidden"><div style="width:' + Math.round(e[1] / mx * 100) + '%;height:100%;background:var(--p);border-radius:20px"></div></div></td>' +
+      '<td style="padding:6px 8px;border-bottom:.5px solid var(--bd);text-align:right;font-weight:500">' + e[1] + '</td></tr>';
+  });
+  return h + '</table>' + (more ? '<p class="tm" style="margin-top:6px">y ' + more + ' más</p>' : '') + '</div>';
+}
+function renderCursoStats(){
+  var j = cursoRaw; if(!j) return;
+  var pct = j.total ? Math.round((j.aprobados || 0) / j.total * 100) : 0;
+  var prom = (j.notaPromedio === null || j.notaPromedio === undefined) ? '-' : j.notaPromedio;
+  document.getElementById('c-metrics').innerHTML =
+    '<div class="metric"><div class="mlabel">Alumnos (registros)</div><div class="mval">' + (j.total || 0) + '</div></div>' +
+    '<div class="metric"><div class="mlabel">Personas únicas</div><div class="mval">' + (j.personas || 0) + '</div></div>' +
+    '<div class="metric"><div class="mlabel">% aprobados</div><div class="mval">' + pct + '%</div></div>' +
+    '<div class="metric"><div class="mlabel">Nota promedio</div><div class="mval">' + prom + '</div></div>' +
+    '<div class="metric"><div class="mlabel">Cursos incluidos</div><div class="mval">' + (j.tablaCursosTotal || 0) + '</div></div>';
+  document.getElementById('c-count').textContent = msVals('ms-ccurso').length ? ('Cursos elegidos: ' + msVals('ms-ccurso').length) : 'Todos los cursos';
+  if(!j.total){ document.getElementById('c-content').innerHTML = '<div class="estate">No hay registros con esos filtros.</div>'; return; }
+  var html = '';
+  var tc = j.tablaCursos || [];
+  if(tc.length > 1){
+    html += '<div class="card"><div class="card-title">Cursos incluidos</div><div class="twrap"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
+      '<th style="padding:7px 10px;text-align:left;border-bottom:1px solid var(--bd)">Curso</th>' +
+      '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">Alumnos</th>' +
+      '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">Personas</th>' +
+      '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">% aprobados</th></tr></thead><tbody>';
+    tc.forEach(function(r){
+      html += '<tr><td style="padding:6px 10px;border-bottom:.5px solid var(--bd)">' + escHtml(r.curso) + '</td>' +
+        '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + r.alumnos + '</td>' +
+        '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + r.personas + '</td>' +
+        '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + (r.alumnos ? Math.round(r.aprobados / r.alumnos * 100) : 0) + '%</td></tr>';
+    });
+    html += '</tbody></table></div>' + (j.tablaCursosTotal > tc.length ? '<p class="tm">Se muestran los primeros ' + tc.length + ' de ' + j.tablaCursosTotal + ' cursos.</p>' : '') + '</div>';
+  }
+  html += '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:1rem;margin-top:1rem">' +
+    cBars('Por jerarquía', j.porJerarquia, 15) + cBars('Por escuela', j.porEscuela, 15) + cBars('Por dictado', j.porDictado, 15) +
+    cBars('Por año', j.porAno, 15) + cBars('Nota', j.porNota, 15) + cBars('Por provincia/país', j.porProvincia, 15) +
+    cBars('Por fuerza', j.porFuerza, 15) + cBars('Becados', j.porBecado, 15) + '</div>';
+  document.getElementById('c-content').innerHTML = html;
+}
+function downloadCursoStats(){
+  var j = cursoRaw; if(!j){ toast('Aplica primero los filtros.'); return; }
+  var wb = XLSX.utils.book_new();
+  var res = [{Dato:'Alumnos (registros)', Valor:j.total}, {Dato:'Personas únicas', Valor:j.personas}, {Dato:'Aprobados', Valor:j.aprobados},
+    {Dato:'% aprobados', Valor: j.total ? Math.round(j.aprobados / j.total * 1000) / 10 : 0},
+    {Dato:'Nota promedio', Valor: (j.notaPromedio === null || j.notaPromedio === undefined) ? '' : j.notaPromedio},
+    {Dato:'Cursos incluidos', Valor:j.tablaCursosTotal}];
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(res, {header:['Dato','Valor']}), 'Resumen');
+  if((j.tablaCursos || []).length){
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(j.tablaCursos.map(function(r){ return {Curso:r.curso, Alumnos:r.alumnos, Personas:r.personas, Aprobados:r.aprobados}; }), {header:['Curso','Alumnos','Personas','Aprobados']}), 'Cursos');
+  }
+  [['Jerarquía','porJerarquia'],['Escuela','porEscuela'],['Dictado','porDictado'],['Año','porAno'],['Nota','porNota'],['Provincia y País','porProvincia'],['Fuerza','porFuerza'],['Becado','porBecado']].forEach(function(p){
+    var o = j[p[1]] || {}; var ks = Object.keys(o).filter(function(k){ return o[k] > 0; }).sort(function(a, b){ return o[b] - o[a]; });
+    if(ks.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(ks.map(function(k){ return {Nombre:k, Cantidad:o[k]}; }), {header:['Nombre','Cantidad']}), p[0]);
+  });
+  XLSX.writeFile(wb, 'estadisticas_por_curso.xlsx');
+  toast('Excel descargado.');
+}
 </script>
 
 <textarea id="appsscript-code" style="display:none">const SHEET_NAME = 'Alumnos';
@@ -1078,6 +1220,7 @@ function doGet(e){
     else if(action==='getstats')result=handleStats(e.parameter);
     else if(action==='getoptions')result=handleOptions();
     else if(action==='getduplicados')result=handleDuplicados();
+    else if(action==='getcursostats')result=handleCursoStats(e.parameter);
     else if(action==='getpage')result=handleGetPage(e.parameter);
     else if(action==='rebuildindex'){var n=buildIndex();result=JSON.stringify({ok:true,personas:n});}
     else{var hr2=getHeadersAndRows();result=JSON.stringify({cols:hr2.headers});}
@@ -1270,6 +1413,61 @@ function handleGetPage(params){
   var total = src.length, totalPages = Math.ceil(total / pageSize);
   var pageRows = src.slice((page - 1) * pageSize, page * pageSize).map(function(r){ return rowToObj(headers, r); });
   return JSON.stringify({data: pageRows, total: total, totalPages: totalPages, page: page, cols: headers});
+}
+
+function handleCursoStats(params){
+  var ckey = cacheKey('cstats1', params, ['curso','ano','dictado','escuela']);
+  var cached = cacheGet(ckey);
+  if(cached) return cached;
+  var hr = getHeadersAndRows(), headers = hr.headers, rows = hr.rows;
+  var src = applyFilters(rows, buildFilterSpec(params, headers));
+  var dniIdx = headers.indexOf('DNI'), apIdx = headers.indexOf('Apellidos'), nomIdx = headers.indexOf('Nombres');
+  var curIdx = headers.indexOf('Curso'), notaIdx = headers.indexOf('Nota'), numIdx = headers.indexOf('Nota numérica');
+  var pSet = {}, aprob = 0, sum = 0, nN = 0, porCurso = {};
+  src.forEach(function(r){
+    var pk = personKey(String(r[dniIdx] || '').trim(), r[apIdx], r[nomIdx]);
+    if(pk !== '||') pSet['k_' + pk] = 1;
+    var esAp = notaIdx >= 0 ? String(r[notaIdx] === undefined ? '' : r[notaIdx]).trim().toLowerCase() === 'aprobado' : false;
+    if(esAp) aprob++;
+    if(numIdx >= 0){
+      var nv = String(r[numIdx] === undefined ? '' : r[numIdx]).trim().replace(',', '.');
+      if(nv !== '' && !isNaN(Number(nv))){ sum += Number(nv); nN++; }
+    }
+    var cv = curIdx < 0 ? '' : String(r[curIdx] === undefined ? '' : r[curIdx]).trim();
+    if(cv){
+      if(!porCurso['k_' + cv]) porCurso['k_' + cv] = {curso: cv, alumnos: 0, p: {}, aprobados: 0};
+      porCurso['k_' + cv].alumnos++;
+      if(pk !== '||') porCurso['k_' + cv].p['k_' + pk] = 1;
+      if(esAp) porCurso['k_' + cv].aprobados++;
+    }
+  });
+  var tabla = Object.keys(porCurso).map(function(k){
+    var o = porCurso[k];
+    return {curso: o.curso, alumnos: o.alumnos, personas: Object.keys(o.p).length, aprobados: o.aprobados};
+  }).sort(function(a, b){ return b.alumnos - a.alumnos; });
+  var tablaTotal = tabla.length;
+  if(tabla.length > 200) tabla = tabla.slice(0, 200);
+  function countBy(field){
+    var idx = headers.indexOf(field);
+    if(idx < 0) return {};
+    var m = {};
+    src.forEach(function(r){ var v = String(r[idx] === undefined ? '' : r[idx]).trim(); if(v) m[v] = (m[v] || 0) + 1; });
+    return m;
+  }
+  var out = JSON.stringify({
+    total: src.length,
+    personas: Object.keys(pSet).length,
+    aprobados: aprob,
+    notaPromedio: nN ? Math.round(sum / nN * 10) / 10 : null,
+    notaN: nN,
+    tablaCursos: tabla,
+    tablaCursosTotal: tablaTotal,
+    porNota: countBy('Nota'), porJerarquia: countBy('Jerarquía'), porEscuela: countBy('Escuela'),
+    porDictado: countBy('Dictado'), porAno: countBy('Año'), porProvincia: countBy('Provincia/País'),
+    porFuerza: countBy('Fuerza'), porBecado: countBy('Becado')
+  });
+  cachePut(ckey, out);
+  return out;
 }
 
 function doPost(e){

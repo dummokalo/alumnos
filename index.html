@@ -299,7 +299,7 @@ code{background:var(--bg2);padding:1rem;display:block;border-radius:var(--r);fon
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script>
-var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzAttQHHIslS03EyvpVfUdOke-Y6vWmGq7QWRjZ_-hT-E6QbGBg7UbejWzK7hT-fwrp/exec';
+var SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxEkdeB_hnRN4-NHMOUkhovz_un-32Ygcv_JQL_4RQ0J663ZecDpUW-R1lA23O-DaBj/exec';
 var EDITOR_PWD = 'ADMIN123';
 var SCRIPT_MIN_VERSION = 6;
 var PERSONA_COLS = ['Apellidos','Nombres','DNI','Jerarquía','Escuela','Destino','Teléfono','Mail','Provincia/País','Fuerza'];
@@ -1102,16 +1102,17 @@ function renderCursoStats(){
   if(!j.total){ document.getElementById('c-content').innerHTML = '<div class="estate">No hay registros con esos filtros.</div>'; return; }
   var html = '';
   var tc = j.tablaCursos || [];
+  var verPers = tc.some(function(r){ return r.personas !== r.alumnos; });
   if(tc.length > 1){
     html += '<div class="card"><div class="card-title">Cursos incluidos</div><div class="twrap"><table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr>' +
       '<th style="padding:7px 10px;text-align:left;border-bottom:1px solid var(--bd)">Curso</th>' +
       '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">Alumnos</th>' +
-      '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">Personas</th>' +
+      (verPers ? '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">Personas</th>' : '') +
       '<th style="padding:7px 10px;text-align:right;border-bottom:1px solid var(--bd)">% aprobados</th></tr></thead><tbody>';
     tc.forEach(function(r){
       html += '<tr><td style="padding:6px 10px;border-bottom:.5px solid var(--bd)">' + escHtml(r.curso) + '</td>' +
         '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + r.alumnos + '</td>' +
-        '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + r.personas + '</td>' +
+        (verPers ? '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + r.personas + '</td>' : '') +
         '<td style="padding:6px 10px;border-bottom:.5px solid var(--bd);text-align:right">' + (r.alumnos ? Math.round(r.aprobados / r.alumnos * 100) : 0) + '%</td></tr>';
     });
     html += '</tbody></table></div>' + (j.tablaCursosTotal > tc.length ? '<p class="tm">Se muestran los primeros ' + tc.length + ' de ' + j.tablaCursosTotal + ' cursos.</p>' : '') + '</div>';
